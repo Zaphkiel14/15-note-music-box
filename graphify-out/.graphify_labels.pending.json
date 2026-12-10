@@ -1,9 +1,15 @@
 {
   "0": "orchestrator agent (team lead)",
   "1": "types.ts",
+  "2": "helpers.ts",
   "3": "package.json",
-  "4": "scripts",
+  "4": "App.tsx",
   "5": "compilerOptions",
-  "6": "MusicBoxApi",
-  "7": "tsconfig.web.json"
+  "6": "ipc.ts",
+  "7": "midi.ts",
+  "8": "player.ts",
+  "9": "project.ts",
+  "10": "edit.ts",
+  "11": "drawSheet.ts",
+  "12": "SettingsPanel.tsx"
 }

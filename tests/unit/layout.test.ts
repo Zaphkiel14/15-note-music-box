@@ -5,6 +5,7 @@ import type { BoxProfile, Hole, PageLayout, StripSection } from '../../src/core/
 import { hole, profile, rng } from './helpers'
 
 const EPS = 1e-6
+const MIN_LAST = 40
 const BOX = profile()
 
 const sections = (layout: PageLayout): StripSection[] => layout.pages.flatMap((p) => p.sections)
@@ -46,6 +47,10 @@ function expectValid(layout: PageLayout, holes: Hole[], box: BoxProfile): void {
     expect(s.joinsNext).toBe(i < all.length - 1)
   })
   expect(all[all.length - 1]!.endMm).toBeCloseTo(layout.totalLengthMm, 6)
+  if (all.length > 1) {
+    const last = all[all.length - 1]!
+    expect(last.endMm - last.startMm, 'last piece of a joined strip').toBeGreaterThanOrEqual(MIN_LAST - EPS)
+  }
 
   // Everything, glue tab included, stays inside the margins once printer-scaled.
   for (const page of layout.pages) {
@@ -97,7 +102,10 @@ function expectValid(layout: PageLayout, holes: Hole[], box: BoxProfile): void {
   }
 }
 
-/** Seams are clear of holes where that is possible, otherwise at full length. */
+/**
+ * Seams are clear of holes where that is possible, otherwise at full length. The
+ * last seam must also leave 40 mm after it, which wins over clearance.
+ */
 function expectGoodSeams(layout: PageLayout, holes: Hole[], box: BoxProfile): void {
   const full = fullLength(box)
   const clearance = clearanceOf(box)
@@ -107,11 +115,13 @@ function expectGoodSeams(layout: PageLayout, holes: Hole[], box: BoxProfile): vo
     expect(length).toBeLessThanOrEqual(full + EPS)
     expect(length).toBeGreaterThanOrEqual(full - 60 - EPS)
     const lo = s.startMm + full - 60
-    const hi = s.startMm + full
+    const latest = layout.totalLengthMm - MIN_LAST
+    const capped = latest < s.startMm + full
+    const hi = Math.min(s.startMm + full, latest)
     const nearest = Math.min(...positions.map((p) => Math.abs(p - s.endMm)))
     if (clearSpot(positions, lo, hi, clearance + 1e-3)) {
       expect(nearest, `seam at ${s.endMm} mm`).toBeGreaterThanOrEqual(clearance - EPS)
-    } else if (!clearSpot(positions, lo, hi, clearance - 1e-3)) {
+    } else if (!capped && !clearSpot(positions, lo, hi, clearance - 1e-3)) {
       expect(length, `no clear spot, section ${s.number} should be full length`).toBeCloseTo(full, 6)
     }
   }
@@ -236,10 +246,14 @@ describe('computeLayout: holes near a seam', () => {
   })
 
   it.each([4.05, 4.2, 4.7, 5.3])('finds the narrow clear spots between holes %f mm apart', (step) => {
-    const holes = run(10.37, 1500, step, BOX)
+    const holes = run(20.37, 1500, step, BOX)
     const layout = computeLayout(holes, BOX)
     expectValid(layout, holes, BOX)
     expectGoodSeams(layout, holes, BOX)
+    // Guard: these gaps must really force a seam to move, or the case proves nothing.
+    const full = fullLength(BOX)
+    const moved = sections(layout).filter((x) => x.joinsNext && x.endMm - x.startMm < full - EPS)
+    expect(moved.length).toBeGreaterThanOrEqual(3)
   })
 
   it('uses a clearance based on the hole diameter', () => {
@@ -289,5 +303,205 @@ describe('computeLayout: printer correction', () => {
     const [a, b] = [drawn.find((h) => h.holeId === 'a')!, drawn.find((h) => h.holeId === 'b')!]
     expect(b.xMm - a.xMm).toBeCloseTo(80, 6)
     expect(a.yMm - b.yMm).toBeCloseTo(28, 6)
+  })
+})
+
+describe('computeLayout: no sliver at the end', () => {
+  const full = () => fullLength(BOX)
+  /** Paper left after the last hole. */
+  const tail = () => {
+    const probe = hole('a', 0, 100)
+    const layout = computeLayout([probe], BOX)
+    return layout.totalLengthMm - positionOf(layout, BOX, probe)
+  }
+  /** A song whose strip is `over` mm longer than one full section. */
+  const overBy = (over: number, extra: Hole[] = []) => [
+    hole('first', 0, 0),
+    ...extra,
+    holeAt('end', full() + over - tail(), BOX)
+  ]
+
+  it.each([0.125, 1, 8, 19.9, 20, 25, 39, 39.999, 40, 41, 100])(
+    'keeps the last piece at least 40 mm when the song runs %f mm over',
+    (over) => {
+      const holes = overBy(over)
+      const layout = computeLayout(holes, BOX)
+      expectValid(layout, holes, BOX)
+      expectGoodSeams(layout, holes, BOX)
+      expect(sections(layout)).toHaveLength(2)
+      expect(layout.totalLengthMm).toBeCloseTo(full() + over, 6)
+    }
+  )
+
+  it('handles the reported case: holes at beats 0 and 28.640625', () => {
+    const holes = [hole('a', 0, 0), hole('b', 0, 28.640625)]
+    expectValid(computeLayout(holes, BOX), holes, BOX)
+  })
+
+  it('keeps clear of a hole where the earlier seam would fall', () => {
+    const over = 5
+    const wanted = full() + over - MIN_LAST
+    const holes = overBy(over, [holeAt('blocker', wanted, BOX)])
+    const layout = computeLayout(holes, BOX)
+    expectValid(layout, holes, BOX)
+    expectGoodSeams(layout, holes, BOX)
+    expect(Math.abs(sections(layout)[0]!.endMm - wanted)).toBeGreaterThanOrEqual(2 - EPS)
+  })
+
+  it('lets the 40 mm minimum win when no earlier seam is clear', () => {
+    const holes = overBy(5, run(full() - 80, full() - 25, 1, BOX))
+    const layout = computeLayout(holes, BOX)
+    expectValid(layout, holes, BOX)
+    expect(sections(layout)[0]!.endMm).toBeGreaterThanOrEqual(full() - 60 - EPS)
+  })
+
+  it('applies to later joins too', () => {
+    for (let mm = 500; mm < 900; mm += 3.3) {
+      const holes = [hole('first', 0, 0), holeAt('end', mm, BOX)]
+      const layout = computeLayout(holes, BOX)
+      expectValid(layout, holes, BOX)
+      expectGoodSeams(layout, holes, BOX)
+    }
+  })
+
+  it('leaves a single short section alone', () => {
+    const layout = computeLayout([hole('a', 0, 0)], BOX)
+    expect(sections(layout)).toHaveLength(1)
+  })
+})
+
+describe('computeLayout: bad input throws at once', () => {
+  function expectRejected(holes: Hole[], box: BoxProfile): void {
+    const start = performance.now()
+    let message: string | null = null
+    try {
+      computeLayout(holes, box)
+    } catch (error) {
+      message = (error as Error).message
+    }
+    expect(performance.now() - start, 'must fail immediately').toBeLessThan(1000)
+    expect(message).not.toBeNull()
+    // A deliberate message, not a crash from deeper in the code.
+    expect(message).not.toMatch(/Invalid array length|call stack|Cannot read/i)
+  }
+  const one = [hole('a', 0, 1)]
+
+  const positive = [
+    'paperWidthMm',
+    'lineSpanMm',
+    'holeDiameterMm',
+    'minRepeatGapMm',
+    'mmPerBeat',
+    'printScaleX',
+    'printScaleY'
+  ] as const
+
+  it.each(positive.flatMap((key) => [0, -1, NaN, Infinity].map((value) => [key, value] as const)))(
+    '%s = %f',
+    (key, value) => expectRejected(one, profile({ [key]: value }))
+  )
+
+  it.each([-1, NaN, Infinity])('edgeMarginMm = %f', (value) =>
+    expectRejected(one, profile({ edgeMarginMm: value }))
+  )
+
+  it.each(
+    (['printScaleX', 'printScaleY'] as const).flatMap((key) =>
+      [0.001, 0.499, 2.001, 20].map((value) => [key, value] as const)
+    )
+  )('%s = %f is outside 0.5 to 2', (key, value) => expectRejected(one, profile({ [key]: value })))
+
+  it.each([-3, -1, -0.001, NaN, Infinity, -Infinity])('beat %f', (beat) => {
+    expectRejected([hole('ok', 0, 0), hole('bad', 0, beat)], BOX)
+  })
+
+  it('accepts an edge margin of 0', () => {
+    const box = profile({ edgeMarginMm: 0, paperWidthMm: 28 })
+    const holes = [hole('a', 0, 0), hole('b', 14, 1)]
+    expectValid(computeLayout(holes, box), holes, box)
+  })
+
+  it.each([
+    [0.5, 0.5],
+    [2, 2],
+    [0.5, 2],
+    [2, 0.5]
+  ])('accepts print scales %f x %f at the limits', (printScaleX, printScaleY) => {
+    const box = profile({ printScaleX, printScaleY })
+    const holes = Array.from({ length: 200 }, (_, i) => hole(`h${i}`, i % 15, i * 0.75))
+    const layout = computeLayout(holes, box)
+    expectValid(layout, holes, box)
+    expectGoodSeams(layout, holes, box)
+  })
+})
+
+/** Asserts a prompt, readable refusal rather than a crash or a freeze. */
+function expectRefused(holes: Hole[], box: BoxProfile): void {
+  const start = performance.now()
+  let message: string | null = null
+  try {
+    computeLayout(holes, box)
+  } catch (error) {
+    message = (error as Error).message
+  }
+  expect(performance.now() - start, 'must fail immediately').toBeLessThan(1000)
+  expect(message).not.toBeNull()
+  expect(message).not.toMatch(/Invalid array length|call stack|Cannot read|heap/i)
+}
+
+describe('computeLayout: maximum strip length of 100 m', () => {
+  const MAX = 100_000
+  /** A hole that makes the whole strip this long. */
+  const endingAt = (totalMm: number, box: BoxProfile): Hole => {
+    const probe = hole('p', 0, 1000 / box.mmPerBeat)
+    const tail = computeLayout([probe], box).totalLengthMm - positionOf(computeLayout([probe], box), box, probe)
+    return holeAt('end', totalMm - tail, box)
+  }
+
+  it.each([2, 8, 30])('accepts a strip just under the limit at %f mm per beat', (mmPerBeat) => {
+    const box = profile({ mmPerBeat })
+    const holes = [endingAt(MAX - 1, box)]
+    const layout = computeLayout(holes, box)
+    expect(layout.totalLengthMm).toBeCloseTo(MAX - 1, 4)
+    expectValid(layout, holes, box)
+  })
+
+  it.each([2, 8, 30])('refuses a strip just over the limit at %f mm per beat', (mmPerBeat) => {
+    const box = profile({ mmPerBeat })
+    expectRefused([endingAt(MAX + 1, box)], box)
+  })
+
+  it.each([
+    ['huge beat', 1e9, 8],
+    ['largest beat', 1e308, 8],
+    ['huge spacing', 1, 1e9],
+    ['largest spacing', 1, 1e308],
+    ['product overflowing to infinity', 1e200, 1e200],
+    ['moderate beat and spacing', 1000, 1000]
+  ])('refuses: %s', (_name, beat, mmPerBeat) => {
+    expectRefused([hole('a', 0, 0), hole('b', 0, beat)], profile({ mmPerBeat }))
+  })
+})
+
+describe('computeLayout: lines must fit on the paper', () => {
+  it.each<[string, Partial<BoxProfile>]>([
+    ['line span far wider than the paper', { lineSpanMm: 100 }],
+    ['paper narrower than margin plus span', { paperWidthMm: 30 }],
+    ['margin too large by 0.01 mm', { edgeMarginMm: 13.01 }],
+    ['margin alone wider than the paper', { edgeMarginMm: 50 }]
+  ])('refuses %s', (_name, overrides) => {
+    expectRefused([hole('a', 0, 0), hole('b', 14, 1)], profile(overrides))
+  })
+
+  it.each([0, 3, 10, 13])('accepts an uneven margin of %f mm and keeps every line on the paper', (edgeMarginMm) => {
+    const box = profile({ edgeMarginMm })
+    const holes = [hole('low', 0, 0), hole('high', 14, 1)]
+    for (const section of sections(computeLayout(holes, box))) {
+      for (const y of section.lineYsMm) {
+        expect(y).toBeGreaterThanOrEqual(section.yMm - EPS)
+        expect(y).toBeLessThanOrEqual(section.yMm + box.paperWidthMm + EPS)
+      }
+      expect(Math.abs(section.lineYsMm[0]! - section.lineYsMm[14]!)).toBeCloseTo(28, 6)
+    }
   })
 })

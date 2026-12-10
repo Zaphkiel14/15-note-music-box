@@ -5,5 +5,5 @@
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },
-  "include": ["src/renderer/src", "src/core", "src/print", "src/preload/api.d.ts"]
+  "include": ["src/renderer/src", "src/core", "src/audio", "src/print", "src/preload/api.d.ts"]
 }

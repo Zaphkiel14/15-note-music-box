@@ -1,3 +1,4 @@
+import { blankEnds, isValidBeat, lengthProblem, profileProblem } from './limits'
 import type { BoxProfile, Hole, PageLayout, StripPage, StripSection } from './types'
 
 const PAGE_WIDTH_MM = 297
@@ -6,11 +7,10 @@ const PAGE_MARGIN_MM = 10
 const GLUE_TAB_MM = 8
 /** Cutting room between the sections on a page. */
 const SECTION_SPACING_MM = 4
-/** Blank paper before beat 0 and after the last hole. */
-const LEAD_IN_MM = 20
-const LEAD_OUT_MM = 20
 /** How far a section may be shortened to keep its seam clear of holes. */
 const MAX_SHORTENING_MM = 60
+/** Shortest final piece of a strip that has more than one: anything less cannot be glued. */
+const MIN_LAST_SECTION_MM = 40
 const EPSILON = 1e-9
 
 /**
@@ -35,14 +35,16 @@ function sectionEnds(
   while (totalMm - start > maxLengthMm + EPSILON) {
     const fullCut = start + maxLengthMm
     const earliest = Math.max(fullCut - MAX_SHORTENING_MM, start + EPSILON)
-    let cut = fullCut
+    // The latest cut that still leaves a usable final piece. It beats the clearance rule.
+    const latest = Math.min(fullCut, totalMm - MIN_LAST_SECTION_MM - EPSILON)
+    let cut = latest
     while (cut >= earliest) {
       const blocking = positions.find((p) => Math.abs(cut - p) < clearanceMm - EPSILON)
       if (blocking === undefined) break
       // positions are ascending, so this is the leftmost hole in the way.
       cut = blocking - clearanceMm
     }
-    start = cut >= earliest ? cut : fullCut
+    start = cut >= earliest ? cut : latest
     ends.push(start)
   }
   ends.push(totalMm)
@@ -50,6 +52,18 @@ function sectionEnds(
 }
 
 export function computeLayout(holes: readonly Hole[], profile: BoxProfile): PageLayout {
+  const problem = profileProblem(profile)
+  if (problem) throw new Error(problem)
+  if (!holes.every((hole) => Number.isFinite(hole.beat) && hole.beat >= 0)) {
+    throw new Error('A hole has no valid position in the song.')
+  }
+  const tooLong = lengthProblem(holes, profile)
+  if (tooLong) throw new Error(tooLong)
+  // Only reachable with a spacing so small that an absurd beat count still fits.
+  if (!holes.every((hole) => isValidBeat(hole.beat))) {
+    throw new Error('The song is too long to lay out.')
+  }
+
   const { paperWidthMm, mmPerBeat, holeDiameterMm } = profile
   const across = usableRange(PAGE_HEIGHT_MM, profile.printScaleY)
   const along = usableRange(PAGE_WIDTH_MM, profile.printScaleX)
@@ -66,12 +80,12 @@ export function computeLayout(holes: readonly Hole[], profile: BoxProfile): Page
   )
 
   const clearance = holeDiameterMm / 2 + 1
-  const leadInMm = Math.max(LEAD_IN_MM, clearance)
+  const { leadInMm, leadOutMm } = blankEnds(holeDiameterMm)
   const placed = holes
     .map((hole) => ({ hole, position: leadInMm + hole.beat * mmPerBeat }))
     .sort((a, b) => a.position - b.position || a.hole.line - b.hole.line)
   const lastPosition = placed.at(-1)?.position ?? leadInMm
-  const totalLengthMm = lastPosition + Math.max(LEAD_OUT_MM, clearance)
+  const totalLengthMm = lastPosition + leadOutMm
 
   const ends = sectionEnds(
     placed.map((p) => p.position),
