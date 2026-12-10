@@ -2,9 +2,45 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Status
+## Commands
 
-The repository is empty: no tech stack has been chosen and there are no build, lint, or test commands yet. Once the project is scaffolded, replace this section with the real commands (including how to run a single test) and the architecture.
+Electron, React and strict TypeScript, built with electron-vite. There is no linter.
+
+```sh
+npm install        # postinstall downloads the Electron binary
+npm run dev        # the app with hot reload
+npm run typecheck
+npm run build      # into out/
+npm run dist       # Windows installer into dist/ (unsigned, per user)
+npm test           # unit tests (Vitest, tests/unit)
+npm run test:e2e   # builds, then Playwright (tests/e2e)
+```
+
+A single unit test file, and one test in it by name:
+
+```sh
+npx vitest run tests/unit/fit.test.ts
+npx vitest run tests/unit/fit.test.ts -t "part of the test name"
+```
+
+A single end-to-end test needs a build first. Set `VITE_SAMPLE=1` for that build if the test uses the sample songs.
+
+```sh
+npm run build
+npx playwright test tests/e2e/<file> -g "part of the test name"
+```
+
+## Architecture
+
+- `src/core/` is all the music logic as plain functions with no UI or Node imports. The flow is `midi` (parse) → `fit` (transpose to the box's notes) → `checks` and `layout`; `edit`, `project` and `playback` work on the fitted holes. `types.ts` is the contract between the logic, the UI and the PDF.
+- Positions are in **beats**, lengths in millimetres. A hole is `leadIn + beat × mmPerBeat` along the strip, so changing the spacing moves nothing in the song.
+- `computeLayout` positions everything once for the whole strip, in true millimetres on A4 landscape, then cuts it into sections. The printer correction (`printScaleX/Y`) is applied only when drawing (`src/print/drawSheet.ts`); the layout merely leaves room for it.
+- **A box-settings change must never refit a song that has hand edits**; they would be lost. Holes refer to a line index (0 = lowest pitch), not a pitch.
+- The renderer is sandboxed: no Node. Files go through `window.musicBox` (types in `src/core/api.ts`, handlers in `src/main/`). Dialogs run in the main process, so the renderer never passes a path.
+- `limits.ts` holds the accepted ranges, shared by layout, project loading and editing. Anything that builds output in proportion to song length must check `lengthProblem` first.
+- MIDI is read with `midi-file`, not `@tonejs/midi` (tests only). The library accepts truncated data silently, so `midi.ts` validates the structure itself.
+- `src/audio/` plays the holes as edited. The timing logic (`player.ts`) takes a `Synth` interface, so it is tested without Web Audio.
+- `electron-builder.yml` lists the licence files shipped with the app by hand: add a line for every new bundled dependency.
 
 ## Purpose
 

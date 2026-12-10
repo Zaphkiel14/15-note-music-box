@@ -407,9 +407,9 @@ describe('computeLayout: bad input throws at once', () => {
 
   it.each(
     (['printScaleX', 'printScaleY'] as const).flatMap((key) =>
-      [0.001, 0.499, 2.001, 20].map((value) => [key, value] as const)
+      [0.001, 0.5, 0.799, 1.251, 2, 20].map((value) => [key, value] as const)
     )
-  )('%s = %f is outside 0.5 to 2', (key, value) => expectRejected(one, profile({ [key]: value })))
+  )('%s = %f is outside 0.8 to 1.25', (key, value) => expectRejected(one, profile({ [key]: value })))
 
   it.each([-3, -1, -0.001, NaN, Infinity, -Infinity])('beat %f', (beat) => {
     expectRejected([hole('ok', 0, 0), hole('bad', 0, beat)], BOX)
@@ -422,10 +422,10 @@ describe('computeLayout: bad input throws at once', () => {
   })
 
   it.each([
-    [0.5, 0.5],
-    [2, 2],
-    [0.5, 2],
-    [2, 0.5]
+    [0.8, 0.8],
+    [1.25, 1.25],
+    [0.8, 1.25],
+    [1.25, 0.8]
   ])('accepts print scales %f x %f at the limits', (printScaleX, printScaleY) => {
     const box = profile({ printScaleX, printScaleY })
     const holes = Array.from({ length: 200 }, (_, i) => hole(`h${i}`, i % 15, i * 0.75))

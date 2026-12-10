@@ -2,8 +2,8 @@
 
 import type { BoxProfile } from './types'
 
-const MIN_PRINT_SCALE = 0.5
-const MAX_PRINT_SCALE = 2
+const MIN_PRINT_SCALE = 0.8
+const MAX_PRINT_SCALE = 1.25
 
 /** Far beyond any real song or box, and small enough that the page layout stays computable. */
 const MAX_BEAT = 100_000
@@ -42,7 +42,7 @@ export function profileProblem(profile: BoxProfile): string | undefined {
   }
   for (const scale of [profile.printScaleX, profile.printScaleY]) {
     if (!(scale >= MIN_PRINT_SCALE && scale <= MAX_PRINT_SCALE)) {
-      return `The print scale correction must be between ${MIN_PRINT_SCALE} and ${MAX_PRINT_SCALE}.`
+      return `The print scale correction must be between ${MIN_PRINT_SCALE} and ${MAX_PRINT_SCALE}. Check that the page was printed at 100% (actual size), not fitted to the page.`
     }
   }
   return undefined

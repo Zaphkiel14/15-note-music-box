@@ -140,6 +140,7 @@ describe('pause and resume', () => {
     run(moment)
     player.pause()
     expect(player.status).toBe('paused')
+    expect(synth.silenced, 'pause stops ringing notes too').toBeGreaterThan(0)
     const position = player.currentBeat()
     const count = heard().length
     run(3)

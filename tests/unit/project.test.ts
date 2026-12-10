@@ -115,7 +115,7 @@ describe('project round trip', () => {
 
   it('keeps an edge margin of 0 and print scales at the limits', () => {
     const project = sample()
-    Object.assign(project.profile, { edgeMarginMm: 0, paperWidthMm: 28, printScaleX: 0.5, printScaleY: 2 })
+    Object.assign(project.profile, { edgeMarginMm: 0, paperWidthMm: 28, printScaleX: 0.8, printScaleY: 1.25 })
     expect(parseProject(serializeProject(project))).toStrictEqual(project)
   })
 
@@ -206,10 +206,10 @@ describe('parseProject: rejects', () => {
   it.each([
     ['edgeMarginMm', -1],
     ['edgeMarginMm', null],
-    ['printScaleX', 0.49],
-    ['printScaleX', 2.01],
-    ['printScaleY', 0.49],
-    ['printScaleY', 2.01],
+    ['printScaleX', 0.79],
+    ['printScaleX', 1.26],
+    ['printScaleY', 0.79],
+    ['printScaleY', 1.26],
     ['lowNoteEdge', 'left'],
     ['confirmed', 'yes'],
     ['pitches', []],
