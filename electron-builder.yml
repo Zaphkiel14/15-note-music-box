@@ -1,0 +1,48 @@
+# Windows installer: npm run dist writes it to dist/.
+# Icon: put a 256x256 (or larger) icon at build/icon.ico and it is picked up.
+# Until then the default Electron icon is used.
+appId: com.fifteennotemusicbox.app
+productName: 15-Note Music Box
+directories:
+  output: dist
+  buildResources: build
+# The bundles in out/ contain every library the app uses, so node_modules is left out.
+files:
+  - out/**
+  - package.json
+  - '!**/node_modules/**'
+# Bundling strips licence texts, so ship them for each library in the bundles.
+# Electron's and Chromium's own notices are added by electron-builder.
+extraResources:
+  - { from: 'node_modules/react/LICENSE', to: 'licenses/react.txt' }
+  - { from: 'node_modules/react-dom/LICENSE', to: 'licenses/react-dom.txt' }
+  - { from: 'node_modules/scheduler/LICENSE', to: 'licenses/scheduler.txt' }
+  - { from: 'node_modules/jspdf/LICENSE', to: 'licenses/jspdf.txt' }
+  - { from: 'node_modules/html2canvas/LICENSE', to: 'licenses/html2canvas.txt' }
+  - { from: 'node_modules/canvg/LICENSE', to: 'licenses/canvg.txt' }
+  - { from: 'node_modules/core-js/LICENSE', to: 'licenses/core-js.txt' }
+  - { from: 'node_modules/pako/LICENSE', to: 'licenses/pako.txt' }
+  - { from: 'node_modules/dompurify/LICENSE', to: 'licenses/dompurify.txt' }
+  - { from: 'node_modules/svg-pathdata/LICENSE', to: 'licenses/svg-pathdata.txt' }
+  - { from: 'node_modules/fast-png/LICENSE', to: 'licenses/fast-png.txt' }
+  - { from: 'node_modules/midi-file/LICENSE.md', to: 'licenses/midi-file.txt' }
+  - { from: 'node_modules/fflate/LICENSE', to: 'licenses/fflate.txt' }
+  - { from: 'node_modules/stackblur-canvas/LICENSE-MIT.txt', to: 'licenses/stackblur-canvas.txt' }
+  - { from: 'node_modules/iobuffer/LICENSE', to: 'licenses/iobuffer.txt' }
+  - { from: 'node_modules/rgbcolor/LICENSE.md', to: 'licenses/rgbcolor.txt' }
+  - { from: 'node_modules/@babel/runtime/LICENSE', to: 'licenses/babel-runtime.txt' }
+  - { from: 'node_modules/raf/LICENSE', to: 'licenses/raf.txt' }
+  - { from: 'node_modules/performance-now/license.txt', to: 'licenses/performance-now.txt' }
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+# One click, installed for the current user only: no administrator rights.
+# The uninstaller is listed in Windows' installed apps.
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  artifactName: 15-note-music-box-setup-${version}.exe
+publish: null
