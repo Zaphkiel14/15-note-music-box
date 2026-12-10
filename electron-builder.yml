@@ -1,6 +1,5 @@
 # Windows installer: npm run dist writes it to dist/.
-# Icon: put a 256x256 (or larger) icon at build/icon.ico and it is picked up.
-# Until then the default Electron icon is used.
+# Icon: electron-builder picks up build/icon.ico (256x256 or larger); build/icon.svg is its drawing.
 appId: com.fifteennotemusicbox.app
 productName: 15-Note Music Box
 directories:
