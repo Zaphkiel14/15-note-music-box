@@ -1,0 +1,13 @@
+node_modules/
+out/
+dist/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.claude/settings.local.json
+graphify-out/cache/
+# Machine-specific paths written by graphify
+graphify-out/.graphify_python
+graphify-out/.graphify_root
+# Dated graphify backups
+graphify-out/20??-??-??/
