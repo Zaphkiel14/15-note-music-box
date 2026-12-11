@@ -553,6 +553,42 @@ describe('page 1 tells a newcomer how to make the strip', () => {
   })
 })
 
+describe('page 1 instructions fit at every print scale with a long title', () => {
+  const scales = [0.8, 1, 1.25]
+  const titles = ['A rather long song title, with many words in it. '.repeat(8), 'W'.repeat(300)]
+  const cases = [41, 70, 120].flatMap((width) =>
+    scales.flatMap((x) => scales.flatMap((y) => [false, true].map((confirmed) => [width, x, y, confirmed] as const)))
+  )
+
+  it.each(cases)('%i mm paper at %f x %f, measured: %s', (paperWidthMm, printScaleX, printScaleY, confirmed) => {
+    for (const title of titles) {
+      const s = sheet(few, { paperWidthMm, lineSpanMm: paperWidthMm - 13, printScaleX, printScaleY, confirmed }, title)
+      const page = s.pdf.pages[0]!
+      expect(words(page)).toMatch(/9\. Feed the punched strip/)
+      const problems: string[] = []
+      page.texts.forEach((a, k) => {
+        const t = a.box
+        if (t.left < 9.99 || t.right > 287.01 || t.top < 9.99 || t.bottom > 200.01) problems.push(`outside: "${a.text}"`)
+        for (const b of page.texts.slice(k + 1)) {
+          const w = Math.min(t.right, b.box.right) - Math.max(t.left, b.box.left)
+          const h = Math.min(t.bottom, b.box.bottom) - Math.max(t.top, b.box.top)
+          if (w > 0.2 && h > 0.2) problems.push(`"${a.text}" over "${b.text}"`)
+        }
+      })
+      // The instruction column must stay clear of the rulers and the test piece.
+      const heading = page.texts.find((t) => t.text.startsWith('Song:'))!
+      for (const a of page.texts.filter((t) => Math.abs(t.x - heading.x) < 0.01)) {
+        for (const { a: p, b: q } of edges(page)) {
+          const w = Math.min(a.box.right, Math.max(p.x, q.x)) - Math.max(a.box.left, Math.min(p.x, q.x))
+          const h = Math.min(a.box.bottom, Math.max(p.y, q.y)) - Math.max(a.box.top, Math.min(p.y, q.y))
+          if (w >= 0 && h >= 0) problems.push(`line through "${a.text}"`)
+        }
+      }
+      expect(problems.slice(0, 5)).toEqual([])
+    }
+  })
+})
+
 /** Distance from a point to a filled triangle; 0 when inside. */
 function distanceToTriangle(p: Point, t: Point[]): number {
   const sides = [[t[0]!, t[1]!], [t[1]!, t[2]!], [t[2]!, t[0]!]] as const

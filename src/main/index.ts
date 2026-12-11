@@ -1,14 +1,41 @@
-import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerIpc, type AppWindow } from './ipc'
 
 let current: AppWindow | undefined
 
+/** Set under `npm run dev` only. */
+const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
+
+/**
+ * Replaces Electron's default menu, whose Reload items would throw unsaved work away
+ * without asking (a reload does not close the window). No developer tools either.
+ */
+const APP_MENU: MenuItemConstructorOptions[] = [
+  ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
+  { role: 'fileMenu' },
+  { role: 'editMenu' },
+  {
+    label: 'View',
+    submenu: [
+      { role: 'resetZoom' },
+      { role: 'zoomIn' },
+      { role: 'zoomOut' },
+      { type: 'separator' },
+      { role: 'togglefullscreen' }
+    ]
+  },
+  { role: 'windowMenu' }
+]
+
 function createWindow(): void {
   const window = new BrowserWindow({
     width: 1200,
     height: 800,
+    // Fits a 1366x768 laptop at 150% scaling, which is about 910x470 usable.
+    minWidth: 880,
+    minHeight: 460,
     show: false,
     title: '15-Note Music Box',
     webPreferences: {
@@ -23,13 +50,14 @@ function createWindow(): void {
 
   // The app is a single local page: nothing may open or navigate elsewhere.
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  // Reloading itself is let through, for "Start again" on the error screen.
+  window.webContents.on('will-navigate', (event) => {
+    if (event.url !== window.webContents.getURL()) event.preventDefault()
+  })
 
-  const devServerUrl = process.env['ELECTRON_RENDERER_URL']
   const pagePath = join(__dirname, '../renderer/index.html')
-  const useDevServer = !app.isPackaged && devServerUrl
   // File addresses are compared as paths: their percent-encoding is not unique.
-  const isAppPage = useDevServer
+  const isAppPage = devServerUrl
     ? (url: string) => new URL(url).origin === new URL(devServerUrl).origin
     : (url: string) => url.startsWith('file:') && fileURLToPath(url) === pagePath
   const target: AppWindow = { window, isAppPage, unsaved: false }
@@ -57,11 +85,13 @@ function createWindow(): void {
     if (current === target) current = undefined
   })
 
-  if (useDevServer) void window.loadURL(devServerUrl)
+  if (devServerUrl) void window.loadURL(devServerUrl)
   else void window.loadFile(pagePath)
 }
 
 void app.whenReady().then(() => {
+  // The development server keeps the default menu, for reload and the developer tools.
+  if (!devServerUrl) Menu.setApplicationMenu(Menu.buildFromTemplate(APP_MENU))
   registerIpc(() => current)
   createWindow()
   app.on('activate', () => {

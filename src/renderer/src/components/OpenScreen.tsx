@@ -7,13 +7,14 @@ export type OpenState =
 interface Props {
   state: OpenState
   onOpen: () => void
+  onOpenProject: () => void
   /** Undefined hides the sample buttons (released app). */
   onSample?: (which: 'short' | 'long') => void
 }
 
 const HOLES = [[20, 40], [44, 40], [68, 8], [92, 8], [116, 16], [140, 16], [164, 8], [200, 24], [220, 32]]
 
-export default function OpenScreen({ state, onOpen, onSample }: Props) {
+export default function OpenScreen({ state, onOpen, onOpenProject, onSample }: Props) {
   const busy = state.status === 'choosing' || state.status === 'reading'
   return (
     <main className="open">
@@ -46,6 +47,12 @@ export default function OpenScreen({ state, onOpen, onSample }: Props) {
       <button type="button" className="primary large" onClick={onOpen} disabled={busy} autoFocus>
         {state.status === 'error' ? 'Choose another file' : 'Open a MIDI file'}
       </button>
+
+      <p className="reopen">
+        <button type="button" className="link" onClick={onOpenProject} disabled={busy}>
+          Open a saved project
+        </button>
+      </p>
 
       <p className="status" role="status">
         {state.status === 'choosing' && 'Waiting for you to choose a file…'}

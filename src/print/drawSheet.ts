@@ -554,8 +554,14 @@ function drawCalibrationPage(
   paragraph(
     '6. Glue in number order. Each section goes on top of the tab before it, edge on the dotted line, so the half diamonds meet.'
   )
-  paragraph('7. THEN punch every circle, centred on its cross. Where sections overlap, punch through both layers.', true)
-  paragraph('8. Feed the strip in printed side up, arrow end first. Upside down, it plays the wrong notes.', true)
+  paragraph(
+    '7. Printed on card? That is your strip. Using a blank strip instead? Draw an arrow on it, lay the printout on that side, arrows matching and edges lined up, and tape it so it can’t slip.'
+  )
+  paragraph('8. THEN punch every circle, centred on its cross, through all layers.', true)
+  paragraph(
+    '9. Feed the punched strip in printed side up, arrow end first (blank strip: your arrow side up). Upside down, it plays the wrong notes.',
+    true
+  )
 
   setFont(pen, 8)
   const spacing = profile.lineSpanMm / (profile.pitches.length - 1)

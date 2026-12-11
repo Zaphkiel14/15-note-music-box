@@ -225,10 +225,84 @@ describe('fitSong: merging and chords', () => {
     expect(result.counts.merged).toBe(1)
   })
 
-  it('does not merge beats 2e-6 apart', () => {
-    const result = fit(notes([60, 0], [60, 2e-6]))
-    expect(result.holes).toHaveLength(2)
+})
+
+// Notes on one line within 1/16 beat of a group's first note become one hole at
+// that first beat. Real files strike octave pairs a few ticks apart.
+describe('fitSong: merging notes struck almost together', () => {
+  const WINDOW = 1 / 16
+  const beats = (list: SongNote[]) => fit(list).holes.map((h) => h.beat)
+
+  it.each([0, 2e-6, 0.01, 1 / 32, WINDOW - 2e-6, WINDOW])('merges notes %f beats apart', (gap) => {
+    const result = fit(notes([60, 0], [60, gap]))
+    expect(holes(result)).toEqual([[0, 0, 'kept', 60]])
+    expect(result.counts).toEqual({ kept: 1, shifted: 0, dropped: 0, merged: 1 })
+    expectConsistent(result, 2)
+  })
+
+  it.each([WINDOW + 2e-6, 0.07, 0.125])('keeps notes %f beats apart as two holes', (gap) => {
+    const result = fit(notes([60, 0], [60, gap]))
+    expect(beats(notes([60, 0], [60, gap]))).toEqual([0, gap])
     expect(result.counts.merged).toBe(0)
+  })
+
+  // 30 ticks at 480 per beat is exactly 1/16; later in a song the division is not exact.
+  it.each([0, 1000, 4801, 100_003, 1_234_567])('counts in MIDI ticks from tick %i: 30 merge, 31 do not', (tick) => {
+    const at = (ticks: number): [number, number] => [60, ticks / 480]
+    expect(beats(notes(at(tick), at(tick + 30)))).toEqual([tick / 480])
+    expect(beats(notes(at(tick), at(tick + 31)))).toEqual([tick / 480, (tick + 31) / 480])
+  })
+
+  it.each<[string, [number, number], [number, number]]>([
+    ['the kept note comes later', [48, 0], [60, 0.05]],
+    ['the kept note comes first', [60, 0], [48, 0.05]]
+  ])('stays at the first beat when %s', (_name, first, second) => {
+    const result = fit([...notes(first, second), ...anchors()])
+    expect(result.transposition).toBe(0)
+    expect(early(result)).toEqual([[0, 0, 'kept', 60]])
+    expect(result.counts).toMatchObject({ shifted: 0, merged: 1 })
+    expectConsistent(result, 2 + ANCHOR_COUNT)
+  })
+
+  it('does not chain: each note is measured from the first of its group', () => {
+    const result = fit(notes([60, 0], [60, 0.05], [60, 0.1]))
+    expect(result.holes.map((h) => h.beat)).toEqual([0, 0.1])
+    expect(result.counts.merged).toBe(1)
+    expectConsistent(result, 3)
+  })
+
+  it('measures from the first beat, not from the kept note that won', () => {
+    const result = fit([...notes([48, 0], [60, 0.05], [60, 0.1]), ...anchors()])
+    expect(early(result)).toEqual([
+      [0, 0, 'kept', 60],
+      [0.1, 0, 'kept', 60]
+    ])
+  })
+
+  it('splits a long run of close notes into groups no wider than 1/16 beat', () => {
+    const list = notes(...Array.from({ length: 33 }, (_, i): [number, number] => [60, i * 0.025]))
+    const result = fit(list)
+    expect(result.holes.map((h) => h.beat)).toEqual(Array.from({ length: 11 }, (_, i) => i * 3 * 0.025))
+    expect(result.counts).toEqual({ kept: 11, shifted: 0, dropped: 0, merged: 22 })
+    expectConsistent(result, 33)
+  })
+
+  it('merges across tracks at the earliest beat, whichever track holds it', () => {
+    const data = song(track(0, notes([60, 1.04])), track(1, notes([60, 1])))
+    const result = fitSong(data, BOX, { trackIndexes: [0, 1] })
+    expect(result.holes.map((h) => h.beat)).toEqual([1])
+    expect(result.counts.merged).toBe(1)
+  })
+
+  it('leaves other lines alone, also when they fall between the two', () => {
+    const result = fit(notes([60, 0], [64, 0.02], [60, 0.04], [67, 0.05]))
+    expect(result.holes.map((h) => [h.beat, h.line])).toEqual([
+      [0, 0],
+      [0.02, 2],
+      [0.05, 4]
+    ])
+    expect(result.counts.merged).toBe(1)
+    expectConsistent(result, 4)
   })
 })
 
@@ -303,7 +377,7 @@ function reference(list: SongNote[]) {
       dropped - best.dropped || shifted - best.shifted || Math.abs(t) - Math.abs(best.t) || best.t - t
     if (order < 0) best = { t, dropped, shifted }
   }
-  const merged = new Map<string, { beat: number; line: number; origin: string }>()
+  const merged = new Map<number, { beat: number; line: number; origin: string }[]>()
   const ghosts: string[] = []
   for (const n of list) {
     const p = n.pitch + best.t
@@ -313,12 +387,16 @@ function reference(list: SongNote[]) {
       ghosts.push(`${n.beat}:${n.pitch}:${nearest[0]!.i}`)
       continue
     }
-    const key = `${n.beat}:${spot.line}`
-    if (!merged.has(key) || spot.origin === 'kept') merged.set(key, { beat: n.beat, ...spot })
+    // `list` is in beat order, so the entry for a line is its latest group.
+    const group = merged.get(spot.line)?.at(-1)
+    if (!group || n.beat - group.beat > 1 / 16 + 1e-6) {
+      merged.set(spot.line, [...(merged.get(spot.line) ?? []), { beat: n.beat, ...spot }])
+    } else if (spot.origin === 'kept') group.origin = 'kept'
   }
   return {
     transposition: best.t,
     holes: [...merged.values()]
+      .flat()
       .sort((a, b) => a.beat - b.beat || a.line - b.line)
       .map((h) => `${h.beat}:${h.line}:${h.origin}`),
     ghosts: ghosts.sort()
@@ -342,6 +420,23 @@ describe('fitSong: random songs against a direct reading of the rule', () => {
     expect(result.ghosts.map((g) => `${g.beat}:${g.originalPitch}:${g.nearestLine}`).sort()).toEqual(
       expected.ghosts
     )
+    expectConsistent(result, list.length)
+  })
+})
+
+describe('fitSong: random songs with notes struck almost together', () => {
+  it.each(Array.from({ length: 150 }, (_, i) => i + 1))('seed %i', (seed) => {
+    const random = rng(seed + 1000)
+    const offsets = [0, 0, 0.01, 0.03, 0.05, 0.0625, 0.07, 0.11]
+    const list = Array.from({ length: 1 + Math.floor(random() * 60) }, () => ({
+      pitch: 48 + Math.floor(random() * 36),
+      beat: Math.floor(random() * 6) / 4 + offsets[Math.floor(random() * offsets.length)]!
+    })).sort((a, b) => a.beat - b.beat)
+
+    const result = fit(list)
+    const expected = reference(list)
+    expect(result.transposition).toBe(expected.transposition)
+    expect(result.holes.map((h) => `${h.beat}:${h.line}:${h.origin}`)).toEqual(expected.holes)
     expectConsistent(result, list.length)
   })
 })

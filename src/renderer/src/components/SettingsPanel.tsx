@@ -23,21 +23,37 @@ const BOX_FIELDS: Field[] = [
   { key: 'paperWidthMm', label: 'Paper width', min: 30, max: 80, how: 'Lay a ruler across a blank strip and measure from edge to edge.' },
   { key: 'lineSpanMm', label: 'First note line to last', min: 14, max: 60, how: 'Measure across all 15 lines, from the middle of the first to the middle of the last. This is more accurate than measuring one gap.' },
   { key: 'edgeMarginMm', label: 'Paper edge to nearest line', min: 1, max: 20, how: 'Measure from one edge of the paper to the middle of the closest note line.' },
-  { key: 'holeDiameterMm', label: 'Hole width', min: 1, max: 3.5, how: 'Punch a test hole and measure straight across it.' },
-  { key: 'minRepeatGapMm', label: 'Closest repeat that still plays', min: 2, max: 30, how: 'Punch pairs of holes on one line, closer and closer, and crank them through. Enter the smallest distance, middle to middle, where both still sound.' }
+  { key: 'holeDiameterMm', label: 'Hole width', min: 1, max: 3.5, how: 'Punch a test hole and measure straight across it.' }
 ]
 
-const SPACING_FIELD: Field = {
+// The two spacing settings, shown together.
+const GAP_FIELD: Field = {
+  key: 'minRepeatGapMm',
+  label: 'Smallest gap between two holes',
+  min: 2,
+  max: 30,
+  how: 'On one note line, middle to middle: any closer and the second hole doesn’t sound. This only decides which repeats are flagged; it moves no holes. To find it, punch pairs closer and closer and crank them through.'
+}
+
+export const SPACING_FIELD: Field = {
   key: 'mmPerBeat',
-  label: 'Paper per beat',
+  label: 'Distance between beats',
   min: 3,
   max: 40,
-  how: 'More paper per beat gives quick notes more room and makes a longer strip. This is your choice, not a measurement.'
+  how: 'Wider puts the holes further apart along the strip, so quick notes get more room and the strip gets longer. This is your choice, not a measurement.'
 }
 
 const parse = (text: string): number => (text.trim() === '' ? NaN : Number(text.replace(',', '.')))
 
-function LengthInput({ field, value, onChange }: { field: Field; value: number; onChange: (value: number) => void }) {
+interface LengthProps {
+  field: Field
+  value: number
+  onChange: (value: number) => void
+  /** The value is in range but conflicts with another one. */
+  conflicts?: boolean
+}
+
+function LengthInput({ field, value, onChange, conflicts }: LengthProps) {
   const [text, setText] = useState(String(value))
   // Follow outside changes (reset, suggested spacing) without fighting typing.
   useEffect(() => {
@@ -55,7 +71,7 @@ function LengthInput({ field, value, onChange }: { field: Field; value: number; 
           id={id}
           inputMode="decimal"
           value={text}
-          aria-invalid={!valid}
+          aria-invalid={!valid || conflicts}
           aria-describedby={`${id}-help`}
           onChange={(event) => {
             setText(event.target.value)
@@ -82,11 +98,22 @@ interface PrinterProps {
   onChange: (profile: BoxProfile) => void
 }
 
+const MIN_SCALE = 0.8
+const MAX_SCALE = 1.25
+
 function PrinterCorrection({ profile, onChange }: PrinterProps) {
   const [across, setAcross] = useState('')
   const [down, setDown] = useState('')
   const [done, setDone] = useState(false)
-  const ok = (text: string) => text.trim() === '' || (parse(text) >= 90 && parse(text) <= 110)
+  // The corrected scale must stay within what core/limits.ts accepts.
+  const allowed = (scale: number) => ({
+    from: Math.ceil((scale * 100) / MAX_SCALE - 1e-9),
+    to: Math.floor((scale * 100) / MIN_SCALE + 1e-9)
+  })
+  const ok = (text: string, scale: number) => {
+    const { from, to } = allowed(scale)
+    return text.trim() === '' || (parse(text) >= from && parse(text) <= to)
+  }
   const filled = across.trim() !== '' || down.trim() !== ''
 
   const apply = () => {
@@ -101,7 +128,7 @@ function PrinterCorrection({ profile, onChange }: PrinterProps) {
     setDone(true)
   }
 
-  const input = (id: string, label: string, value: string, set: (text: string) => void) => (
+  const input = (id: string, label: string, value: string, scale: number, set: (text: string) => void) => (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <div className="entry">
@@ -109,7 +136,7 @@ function PrinterCorrection({ profile, onChange }: PrinterProps) {
           id={id}
           inputMode="decimal"
           value={value}
-          aria-invalid={!ok(value)}
+          aria-invalid={!ok(value, scale)}
           onChange={(event) => {
             set(event.target.value)
             setDone(false)
@@ -117,10 +144,11 @@ function PrinterCorrection({ profile, onChange }: PrinterProps) {
         />
         <span>mm</span>
       </div>
-      {!ok(value) && (
-        <p className="hint invalid">
-          Enter what you measured, from 90 to 110. If it is further off than that, check that the
-          print dialog is set to 100%.
+      {!ok(value, scale) && (
+        <p className="hint invalid" role="alert">
+          Enter what you measured, from {allowed(scale).from} to {allowed(scale).to}. A ruler further
+          off than that means the print settings are wrong: set the print dialog to 100% (“Actual
+          size”), turn “Fit to page” off, and print again.
         </p>
       )}
     </div>
@@ -133,9 +161,13 @@ function PrinterCorrection({ profile, onChange }: PrinterProps) {
         Print the calibration page at 100% and measure its two 100 mm rulers. If one is off, type
         what it really measures, then print the page again to check.
       </p>
-      {input('ruler-across', 'Left-to-right ruler measured', across, setAcross)}
-      {input('ruler-down', 'Top-to-bottom ruler measured', down, setDown)}
-      <button type="button" disabled={!filled || !ok(across) || !ok(down)} onClick={apply}>
+      {input('ruler-across', 'Left-to-right ruler measured', across, profile.printScaleX, setAcross)}
+      {input('ruler-down', 'Top-to-bottom ruler measured', down, profile.printScaleY, setDown)}
+      <button
+        type="button"
+        disabled={!filled || !ok(across, profile.printScaleX) || !ok(down, profile.printScaleY)}
+        onClick={apply}
+      >
         Apply correction
       </button>
       <p className="hint" role="status">
@@ -154,18 +186,28 @@ function PrinterCorrection({ profile, onChange }: PrinterProps) {
 
 interface Props extends PrinterProps {
   onClose: () => void
+  /** Given when these settings came from a project: keeps them for new songs too. */
+  onRemember?: () => void
+  remembered: boolean
+  /** Opens at the hole spacing settings instead of the top. */
+  startAtSpacing?: boolean
 }
 
-export default function SettingsPanel({ profile, onChange, onClose }: Props) {
+export default function SettingsPanel({ profile, onChange, onClose, onRemember, remembered, startAtSpacing }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [resets, setResets] = useState(0)
   useEffect(() => {
     if (!dialog.current!.open) dialog.current!.showModal()
+    // Focusing the first field also scrolls it into view.
+    if (startAtSpacing) dialog.current!.querySelector<HTMLInputElement>(`#field-${GAP_FIELD.key}`)!.focus()
   }, [])
 
   const set = (key: LengthKey) => (value: number) => onChange({ ...profile, [key]: value })
   const widthSum = profile.lineSpanMm + 2 * profile.edgeMarginMm
   const mismatch = Math.abs(widthSum - profile.paperWidthMm) > 0.2
+  // core/layout places lines from one edge, so this much can't be drawn at all.
+  const overflow = profile.edgeMarginMm + profile.lineSpanMm > profile.paperWidthMm + 1e-9
+  const CONFLICTING: LengthKey[] = ['paperWidthMm', 'lineSpanMm', 'edgeMarginMm']
   const spacing = profile.lineSpanMm / (profile.pitches.length - 1)
 
   return (
@@ -178,12 +220,39 @@ export default function SettingsPanel({ profile, onChange, onClose }: Props) {
       </header>
       <div className="settings-body" key={resets}>
         <p className="hint">Measure with a ruler on your own box and paper. Changes apply as you type.</p>
+        {onRemember && (
+          <p className="note">
+            These settings belong to the open project. Your own saved box settings are unchanged.{' '}
+            <button type="button" className="link" onClick={onRemember} disabled={remembered}>
+              {remembered ? 'Now used for new songs too.' : 'Use these for new songs too'}
+            </button>
+          </p>
+        )}
+        <fieldset>
+          <legend>Hole spacing</legend>
+          <LengthInput field={GAP_FIELD} value={profile.minRepeatGapMm} onChange={set('minRepeatGapMm')} />
+          <LengthInput field={SPACING_FIELD} value={profile.mmPerBeat} onChange={set('mmPerBeat')} />
+        </fieldset>
+
         <fieldset>
           <legend>Paper and holes</legend>
           {BOX_FIELDS.map((field) => (
-            <LengthInput key={field.key} field={field} value={profile[field.key]} onChange={set(field.key)} />
+            <LengthInput
+              key={field.key}
+              field={field}
+              value={profile[field.key]}
+              onChange={set(field.key)}
+              conflicts={overflow && CONFLICTING.includes(field.key)}
+            />
           ))}
-          {mismatch && (
+          {overflow && (
+            <p className="alert" role="alert">
+              <strong>These measurements can’t be right.</strong> The edge distance plus the line
+              distance is {mm(profile.edgeMarginMm + profile.lineSpanMm)}, more than the paper width
+              of {mm(profile.paperWidthMm)}. The strip can’t be drawn until this is fixed.
+            </p>
+          )}
+          {mismatch && !overflow && (
             <p className="alert" role="status">
               These don’t add up: line to line plus both edges is {mm(widthSum)}, but the paper is{' '}
               {mm(profile.paperWidthMm)}. Check all three.
@@ -210,11 +279,6 @@ export default function SettingsPanel({ profile, onChange, onClose }: Props) {
             </label>
           ))}
           <p className="hint">Notes, lowest first: {profile.pitches.map(noteName).join(' ')}</p>
-        </fieldset>
-
-        <fieldset>
-          <legend>Spacing</legend>
-          <LengthInput field={SPACING_FIELD} value={profile.mmPerBeat} onChange={set('mmPerBeat')} />
         </fieldset>
 
         <PrinterCorrection profile={profile} onChange={onChange} />

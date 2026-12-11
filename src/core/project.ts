@@ -166,12 +166,28 @@ function readProject(data: unknown): ProjectFile {
   }
 }
 
+/** What the user can change when a project cannot be saved. */
+function saveProblem({ song, profile, fit }: ProjectFile): string | undefined {
+  // The whole song is saved, so leaving a part out would not help.
+  if (song.tracks.some((track) => track.notes.some((note) => !isValidBeat(note.beat)))) {
+    return 'The song is too long to save: it has notes too far from its start. Use a shorter MIDI file.'
+  }
+  return profileProblem(profile) ?? lengthProblem([...fit.holes, ...fit.ghosts], profile)
+}
+
 /**
- * Throws ProjectParseError rather than produce a file that could not be reopened
- * (JSON would silently turn a NaN into null).
+ * Throws ProjectParseError, worded for saving, rather than produce a file that could
+ * not be reopened (JSON would silently turn a NaN into null).
  */
 export function serializeProject(project: ProjectFile): string {
-  readProject(project)
+  const problem = saveProblem(project)
+  if (problem) throw new ProjectParseError(problem)
+  try {
+    readProject(project)
+  } catch {
+    // Nothing the user can set causes this, so the field names would not help.
+    throw new ProjectParseError('Some of the song’s data is not valid, so it cannot be saved.')
+  }
   return JSON.stringify(project)
 }
 

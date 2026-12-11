@@ -98,7 +98,7 @@ export interface FitCounts {
   shifted: number
   /** Notes turned into ghost notes. */
   dropped: number
-  /** Notes removed because another had the same line and beat. */
+  /** Notes removed because another on their line was at most MERGE_TOLERANCE beats away. */
   merged: number
 }
 

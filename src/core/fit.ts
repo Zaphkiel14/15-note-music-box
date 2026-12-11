@@ -11,6 +11,11 @@ import type {
 const MAX_TRANSPOSITION = 127
 /** Beats closer than this are the same position. */
 export const BEAT_TOLERANCE = 1e-6
+/**
+ * The automatic fit makes one hole of notes on one line this many beats apart or
+ * less (inclusive), such as octaves played almost together and folded onto one line.
+ */
+export const MERGE_TOLERANCE = 1 / 16
 
 const pitchClass = (pitch: number): number => ((pitch % 12) + 12) % 12
 
@@ -63,7 +68,11 @@ function chooseTransposition(notes: readonly SongNote[], pitches: readonly numbe
 
 type Placed = Omit<Hole, 'id'> & { originalPitch: number }
 
-/** One hole per line and beat. A kept note wins over a shifted one. */
+/**
+ * One hole per line within MERGE_TOLERANCE, at the group's first beat. A kept note
+ * wins over a shifted one but takes that beat. Distance is always measured from the
+ * first note, so a run of close notes cannot chain into one hole.
+ */
 function mergeSameSpot(placed: Placed[]): Placed[] {
   placed.sort((a, b) => a.line - b.line || a.beat - b.beat || a.originalPitch - b.originalPitch)
   const survivors: Placed[] = []
@@ -72,12 +81,12 @@ function mergeSameSpot(placed: Placed[]): Placed[] {
     const samePlace =
       groupStart !== undefined &&
       groupStart.line === note.line &&
-      note.beat - groupStart.beat <= BEAT_TOLERANCE
+      note.beat - groupStart.beat <= MERGE_TOLERANCE + BEAT_TOLERANCE
     if (!samePlace) {
       groupStart = note
       survivors.push(note)
     } else if (note.origin === 'kept' && survivors.at(-1)?.origin !== 'kept') {
-      survivors[survivors.length - 1] = note
+      survivors[survivors.length - 1] = { ...note, beat: groupStart!.beat }
     }
   }
   return survivors
